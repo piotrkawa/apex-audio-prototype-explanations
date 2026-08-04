@@ -1,0 +1,15 @@
+torch==2.7.1
+torchaudio==2.7.1
+torchvision==0.22.1
+numpy==2.2.6
+matplotlib==3.10.5
+tqdm==4.67.1
+jupyter==1.1.1
+librosa==0.11.0
+pandas==2.3.1
+pillow==11.3.0
+scipy==1.15.3
+soundfile==0.13.1
+grad-cam==1.5.5
+wandb
+transformers

@@ -1,0 +1,21 @@
+purity:
+  purity_fn: "argmax"  # Choices: argmax, sum
+  purity_type: "square"  # Choices: time, frequency, square, time_and_frequency
+  lambda_time: 1.0
+  lambda_frequency: 1.0
+  lambda_square: 1.0
+
+audio_processing:
+  sampling_rate: 32000
+
+datasets:
+  type: "wavefake_new"
+  name: "hifiGAN"
+  task: "multiclass"
+  path: "data/wavefake/"
+  num_workers: 8
+  data_type: "vision" # Choices: waveform, vision (spectrogram)
+  eventlimit: 5
+  batch_size: 4
+  pin_memory: true
+  num_classes: 2

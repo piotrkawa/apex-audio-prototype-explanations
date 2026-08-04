@@ -1,0 +1,7 @@
+wandb:
+  project: audio-EPIC
+  entity: null
+  job_type: evaluation
+  name: null
+  group: evaluation
+  tags: ["evaluation"]

@@ -1,0 +1,23 @@
+purity:
+  purity_fn: "argmax"  # Choices: argmax, sum
+  purity_type: "time"  # Choices: time, frequency, square, time_and_frequency
+  lambda_time: 1.0
+  lambda_frequency: 1.0
+  lambda_square: 1.0
+
+audio_processing:
+  sampling_rate: 32000
+
+datasets:
+  type: "birds_dataset"
+  task: "multilabel"
+  path: "data/birdset/"
+  num_workers: 8
+  classlimit: 500
+  val_split: 0.1
+  data_type: "waveform" # Choices: waveform, vision (spectrogram)
+  eventlimit: 1
+  batch_size: 32
+  pin_memory: true
+  dataset_name: "SNE"
+  num_classes: 9736
