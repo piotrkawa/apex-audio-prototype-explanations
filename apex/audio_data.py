@@ -12,11 +12,19 @@ import librosa
 
 from torch.utils.data import Dataset
 from pathlib import Path
+
 try:
     from birdset.datamodule import DatasetConfig
     from birdset.datamodule.birdset_datamodule import BirdSetDataModule
-    from birdset.configs.datamodule_configs import DatasetConfig, LoadersConfig, LoaderConfig
-    from birdset.datamodule.components.transforms import BirdSetTransformsWrapper, PreprocessingConfig
+    from birdset.configs.datamodule_configs import (
+        DatasetConfig,
+        LoadersConfig,
+        LoaderConfig,
+    )
+    from birdset.datamodule.components.transforms import (
+        BirdSetTransformsWrapper,
+        PreprocessingConfig,
+    )
     from birdset.datamodule.pretrain_datamodule import PretrainDataModule
     import birdset
 except ImportError:
@@ -43,10 +51,10 @@ SOX_SILENCE = [
 
 class SimpleAudioFakeDataset(Dataset):
     def __init__(
-            self,
-            subset,
-            audio_config: dict,
-            transform: None = None,
+        self,
+        subset,
+        audio_config: dict,
+        transform: None = None,
     ):
         self.transform = transform
         self.samples = pd.DataFrame()
@@ -97,79 +105,14 @@ class SimpleAudioFakeDataset(Dataset):
         return len(self.samples)
 
 
-class ASVSpoof2019LA(SimpleAudioFakeDataset):
-    subsets = {"train": "train", "test": "eval", "valid": "dev"}
-
-    protocol_folder_name = "ASVspoof2019_LA_cm_protocols"
-    subset_dir_prefix = "ASVspoof2019_LA_"
-
-    def __init__(self, path, audio_config, subset="train"):
-        """
-        Initialise object. Skip __init__ of ASVSpoofDataset doe to different
-        logic, but follow SimpleAudioFakeDataset constructor.
-        """
-        super().__init__(subset, audio_config)
-        self.path = path
-        subset_name = self.subsets[subset]
-        subset_dir = Path(self.path) / f"{self.subset_dir_prefix}{subset_name}"
-        subset_protocol_path = self.get_protocol_path(subset_name)
-        self.samples = self.read_protocol(subset_dir, subset_protocol_path)
-
-    def get_protocol_path(self, subset):
-        paths = list((Path(self.path) / self.protocol_folder_name).glob("*.txt"))
-        for path in paths:
-            if subset in Path(path).stem:
-                return path
-
-    def read_protocol(self, subset_dir, protocol_path):
-        samples = {
-            "user_id": [],
-            "sample_name": [],
-            "attack_type": [],
-            "label": [],
-            "path": [],
-        }
-
-        real_samples = []
-        fake_samples = []
-        with open(protocol_path, "r") as file:
-            for line in file:
-                attack_type = line.strip().split(" ")[3]
-
-                if attack_type == "-":
-                    real_samples.append(line)
-                else:
-                    fake_samples.append(line)
-
-        for line in fake_samples:
-            samples = self.add_line_to_samples(samples, line, subset_dir)
-
-        for line in real_samples:
-            samples = self.add_line_to_samples(samples, line, subset_dir)
-
-        return pd.DataFrame(samples)
-
-    @staticmethod
-    def add_line_to_samples(samples, line, subset_dir):
-        user_id, sample_name, _, attack_type, label = line.strip().split(" ")
-        samples["user_id"].append(user_id)
-        samples["sample_name"].append(sample_name)
-        samples["attack_type"].append(attack_type)
-        samples["label"].append(label)
-
-        assert (subset_dir / "flac" / f"{sample_name}.flac").exists()
-        samples["path"].append(subset_dir / "flac" / f"{sample_name}.flac")
-
-        return samples
-
 
 def apply_preprocessing(
-        waveform,
-        sample_rate: int,
-        target_sample_rate: int,
-        trim_silences: bool,
-        apply_padding: bool,
-        target_frames_number: int,
+    waveform,
+    sample_rate: int,
+    target_sample_rate: int,
+    trim_silences: bool,
+    apply_padding: bool,
+    target_frames_number: int,
 ):
     if sample_rate != target_sample_rate:
         waveform, sample_rate = resample_wave(waveform, sample_rate, target_sample_rate)
@@ -224,23 +167,27 @@ def apply_pad(waveform, cut):
 
 class BirdsOriginalDataset(Dataset):
     def __init__(
-            self,
-            root_dir: str,
-            subset: str,
-            audio_config: dict,
-            dataset_config: dict,
+        self,
+        root_dir: str,
+        subset: str,
+        audio_config: dict,
+        dataset_config: dict,
     ):
         super().__init__()
         self.subset = subset
         self.audio_config = audio_config
         self.dataset_config = dataset_config
         if subset == "train" or subset == "val":
-            hf_name = 'XCM'
+            hf_name = "XCM"
             datamodule_class = PretrainDataModule
         else:
             hf_name = dataset_config["dataset_name"]
             datamodule_class = BirdSetDataModule
-        
+
+        if datamodule_class is None:
+            raise ImportError(
+                "Install BirdSet as described in README.md to use birds_dataset"
+            )
         self.data_module = datamodule_class(
             dataset=DatasetConfig(
                 data_dir=root_dir,
@@ -305,10 +252,10 @@ class BirdsOriginalDataset(Dataset):
             )
         with open(mapping_file, "r") as f:
             id_mapping = json.load(f)
-        self.id2label = {int(k): v for k, v in id_mapping['id2label'].items()}
+        self.id2label = {int(k): v for k, v in id_mapping["id2label"].items()}
         self.feature_extractor = AutoFeatureExtractor.from_pretrained(
-            f"DBD-research-group/AudioProtoPNet-5-BirdSet-XCL", trust_remote_code=True)
-        
+            f"DBD-research-group/AudioProtoPNet-5-BirdSet-XCL", trust_remote_code=True
+        )
 
     def __len__(self):
         match self.subset:
@@ -336,19 +283,21 @@ class BirdsOriginalDataset(Dataset):
         if self.dataset_config.get("data_type", "waveform") == "vision":
             spectrogram = audio
         else:
-            spectrogram = self.feature_extractor(audio, padding="max_length", return_tensors="pt")
+            spectrogram = self.feature_extractor(
+                audio, padding="max_length", return_tensors="pt"
+            )
         return spectrogram.squeeze(0), sample["labels"], audio, sample["paths"], index
 
 
 class BirdsManualDataset(Dataset):
     def __init__(
-            self,
-            root_dir: str,
-            subset: str,
-            audio_config: dict,
-            oversample: bool = False,
-            undersample: bool = False,
-            reduced_number: int | None = None,
+        self,
+        root_dir: str,
+        subset: str,
+        audio_config: dict,
+        oversample: bool = False,
+        undersample: bool = False,
+        reduced_number: int | None = None,
     ):
         super().__init__()
         self.root_dir = Path(root_dir) / subset
@@ -364,9 +313,9 @@ class BirdsManualDataset(Dataset):
 
     def get_samples(self, root_dir):
         samples = (
-                list(root_dir.rglob("*.wav"))
-                + list(root_dir.rglob("*.mp3"))
-                + list(root_dir.rglob("*.flac"))
+            list(root_dir.rglob("*.wav"))
+            + list(root_dir.rglob("*.mp3"))
+            + list(root_dir.rglob("*.flac"))
         )
         data = {
             "path": [],
@@ -401,7 +350,7 @@ class BirdsManualDataset(Dataset):
 
         spectrogram = convert_to_spectrogram(audio=waveform)
 
-        return torch.from_numpy(spectrogram), label, None, path, index
+        return torch.from_numpy(spectrogram), label, "", path, index
 
     def __len__(self):
         return len(self.samples)
@@ -443,127 +392,6 @@ class BirdsManualDataset(Dataset):
         self.samples = pd.concat(oversampled_samples, ignore_index=True)
 
 
-class VADDetectionDataset(Dataset):
-    def __init__(
-            self,
-            root_dir: str,
-            subset: str,
-            audio_config: dict,
-            scenarios: list[
-                str
-            ],  # full_ambient, full_silence, full_speech, speech_with_ambient, speech_with_silence
-            oversample: bool = False,
-            undersample: bool = False,
-            reduced_number: int | None = None,
-            return_meta: bool = False,
-    ):
-        super().__init__()
-        self.scenarios = scenarios
-        self.audio_config = audio_config
-        self.root_dir = Path(root_dir) / subset
-
-        self.samples = self.get_samples(self.root_dir, scenarios)
-        print("Found samples: ", len(self.samples))
-        if oversample:
-            self.oversample_dataset()
-        elif undersample:
-            self.undersample_dataset()
-
-        if reduced_number:
-            LOGGER.info(f"Using reduced number of samples - {reduced_number}!")
-            self.samples = self.samples.sample(
-                min(len(self.samples), reduced_number),
-                random_state=42,
-            )
-
-    def get_samples(self, root_dir, scenarios):
-        samples = (
-                list(root_dir.rglob("*.wav"))
-                + list(root_dir.rglob("*.mp3"))
-                + list(root_dir.rglob("*.flac"))
-        )
-        data = {
-            "path": [],
-            "label": [],
-            "scenario": [],
-        }
-        for x in samples:
-            data["path"].append(x)
-            data["label"].append(x.parent.parent.name)
-            data["scenario"].append(x.parent.name)
-
-        samples = pd.DataFrame(data)
-        # filter out scenarios not in self.scenarios
-        samples = samples[samples["scenario"].isin(scenarios)]
-
-        return samples
-
-    def oversample_dataset(self):
-        samples = self.samples.groupby(by=["label"])
-        bona_length = len(samples.groups["speech"])
-        spoof_length = len(samples.groups["silence"])
-
-        diff_length = spoof_length - bona_length
-
-        if diff_length < 0:
-            raise NotImplementedError
-
-        if diff_length > 0:
-            speech = samples.get_group("speech").sample(diff_length, replace=True)
-            self.samples = pd.concat([self.samples, speech], ignore_index=True)
-
-    def undersample_dataset(self):
-        samples = self.samples.groupby(by=["label"])
-        bona_length = len(samples.groups["speech"])
-        spoof_length = len(samples.groups["silence"])
-
-        if spoof_length < bona_length:
-            speech = samples.get_group("speech").sample(spoof_length, replace=True)
-            self.samples = pd.concat(
-                [speech, samples.get_group("silence")], ignore_index=True
-            )
-        elif spoof_length > bona_length:
-            silence = samples.get_group("silence").sample(bona_length, replace=True)
-            self.samples = pd.concat(
-                [samples.get_group("speech"), silence], ignore_index=True
-            )
-        else:
-            print("No undersampling needed - same number of bonafides and spoofs!")
-
-    def __getitem__(self, index) -> list:
-        sample = self.samples.iloc[index]
-
-        path = str(sample["path"])
-        label = sample["label"]
-        scenario = sample["scenario"]
-
-        waveform, sample_rate = torchaudio.load(
-            path, normalize=self.audio_config["apply_normalization"]
-        )
-        waveform, sample_rate = apply_preprocessing(
-            waveform=waveform,
-            sample_rate=sample_rate,
-            target_sample_rate=self.audio_config["sampling_rate"],
-            trim_silences=self.audio_config["trim_silences"],
-            apply_padding=self.audio_config["apply_padding"],
-            target_frames_number=self.audio_config["frames_number"],
-        )
-
-        if label == "silence":
-            label = 0
-        elif label == "speech":
-            label = 1
-        else:
-            raise ValueError(f"Unknown label: {label}")
-
-        spectrogram = convert_to_spectrogram(audio=waveform)
-
-        return torch.from_numpy(spectrogram), label, scenario, path, index
-
-    def __len__(self):
-        return len(self.samples)
-
-
 class WaveFakeDataset(SimpleAudioFakeDataset):
     """
     A handler for WaveFake dataset. WaveFake contains also JSUT samples, but let's stick to LJSpeech ones.
@@ -574,9 +402,14 @@ class WaveFakeDataset(SimpleAudioFakeDataset):
     ljspeech_real_data_path = "LJSpeech-1.1/wavs"
 
     def __init__(
-            self, path, subset="train", subset_splits=[0.8, 0.1, 0.1], transform=None
+        self,
+        path,
+        subset="train",
+        subset_splits=[0.8, 0.1, 0.1],
+        transform=None,
+        audio_config=None,
     ):
-        super().__init__(subset, transform)
+        super().__init__(subset, audio_config, transform)
         self.path = Path(path)
         self.subset_splits = subset_splits
 
@@ -711,15 +544,16 @@ class WaveFakeDatasetNew(Dataset):
         real_ids = [os.path.splitext(os.path.basename(f))[0] for f in real_files]
         real_ids.sort()
 
+        if not real_ids:
+            raise FileNotFoundError(f"No .wav files found in {ljspeech_dir}")
+        if not os.path.isdir(wavefake_dir):
+            raise FileNotFoundError(f"Generator directory not found at {wavefake_dir}")
+
         test_ids = real_ids[:1000]
         val_ids = real_ids[1000:2000]
         train_ids = real_ids[2000:]
 
-        data_splits = {
-            "train": train_ids,
-            "val": val_ids,
-            "test": test_ids
-        }
+        data_splits = {"train": train_ids, "val": val_ids, "test": test_ids}
 
         self.dataset_dict = {}
 
@@ -729,20 +563,27 @@ class WaveFakeDatasetNew(Dataset):
             for file_id in ids:
                 real_path = os.path.join(ljspeech_dir, f"{file_id}.wav")
                 audio_paths.append(real_path)
-                labels.append(torch.Tensor([0,1]))  # 1 for Real
+                labels.append(torch.Tensor([0, 1]))  # 1 for Real
                 if os.path.exists(os.path.join(wavefake_dir, f"{file_id}_gen.wav")):
                     fake_path = os.path.join(wavefake_dir, f"{file_id}_gen.wav")
-                elif os.path.exists(os.path.join(wavefake_dir, f"{file_id}_generated.wav")):
+                elif os.path.exists(
+                    os.path.join(wavefake_dir, f"{file_id}_generated.wav")
+                ):
                     fake_path = os.path.join(wavefake_dir, f"{file_id}_generated.wav")
                 else:
                     fake_path = os.path.join(wavefake_dir, f"{file_id}.wav")
+                if split_name == subset and not os.path.isfile(fake_path):
+                    raise FileNotFoundError(
+                        f"Missing generated audio for {file_id} in {wavefake_dir}"
+                    )
                 audio_paths.append(fake_path)
-                labels.append(torch.Tensor([1,0]))  # 0 for Fake
+                labels.append(torch.Tensor([1, 0]))  # 0 for Fake
             self.dataset_dict[split_name] = {"audio": audio_paths, "labels": labels}
 
         self.feature_extractor = AutoFeatureExtractor.from_pretrained(
-            f"DBD-research-group/AudioProtoPNet-5-BirdSet-XCL", trust_remote_code=True)
-        self.id_mapping = {0:0, 1:1}
+            f"DBD-research-group/AudioProtoPNet-5-BirdSet-XCL", trust_remote_code=True
+        )
+        self.id_mapping = {0: 0, 1: 1}
         self.id2label = {0: "Fake", 1: "Real"}
 
     def __len__(self):
@@ -766,7 +607,9 @@ class WaveFakeDatasetNew(Dataset):
                 audio_path = self.dataset_dict["test"]["audio"][index]
                 label = self.dataset_dict["test"]["labels"][index]
         audio, sample_rate = librosa.load(audio_path, sr=32_000)
-        spectrogram = self.feature_extractor(audio, padding="max_length", return_tensors="pt")
+        spectrogram = self.feature_extractor(
+            audio, padding="max_length", return_tensors="pt"
+        )
         return spectrogram.squeeze(0), label, 0, audio_path, index
 
 

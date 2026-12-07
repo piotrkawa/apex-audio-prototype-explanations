@@ -1,4 +1,3 @@
-
 import argparse
 import os
 from pathlib import Path
@@ -14,8 +13,11 @@ from PIL import Image
 
 from main_audio import get_dataloader, load_config
 from apex.models import load_model
-from apex.audio_vis import render_spectrogram_to_image, render_heatmap_to_image, stack_images_vertically
-
+from apex.audio_vis import (
+    render_spectrogram_to_image,
+    render_heatmap_to_image,
+    stack_images_vertically,
+)
 
 # Supported models for GradCAM visualization
 SUPPORTED_MODELS = [
@@ -119,9 +121,11 @@ def visualize_gradcam(
     """
     img1 = render_heatmap_to_image(cam_result)
     img2 = render_spectrogram_to_image(spectrogram=spectrogram, heatmap=cam_result)
-    gradcam_dir = os.path.join(output_path, "GradCAM")  
-    os.makedirs(gradcam_dir, exist_ok=True) 
-    stack_images_vertically(img1, img2, output_path=os.path.join(gradcam_dir, f"{filename}.png"))
+    gradcam_dir = os.path.join(output_path, "GradCAM")
+    os.makedirs(gradcam_dir, exist_ok=True)
+    stack_images_vertically(
+        img1, img2, output_path=os.path.join(gradcam_dir, f"{filename}.png")
+    )
 
 
 def run_gradcam(args: argparse.Namespace) -> None:
@@ -203,11 +207,11 @@ def run_gradcam(args: argparse.Namespace) -> None:
             # grad-cam expects standard image format (B, C, H, W)
             while input_tensor.ndim < 4:
                 input_tensor = input_tensor.unsqueeze(0)
-            
+
             # If we have more than 4 dimensions, we should probably squeeze
             while input_tensor.ndim > 4:
                 input_tensor = input_tensor.squeeze(0)
-            
+
             input_tensor = input_tensor.to(device)
             # Get prediction for display (use wrapped model for consistent input handling)
             with torch.no_grad():

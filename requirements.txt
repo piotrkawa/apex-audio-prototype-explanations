@@ -11,5 +11,9 @@ pillow==11.3.0
 scipy==1.15.3
 soundfile==0.13.1
 grad-cam==1.5.5
-wandb
 transformers
+PyYAML
+torchmetrics
+scikit-learn
+scikit-image
+lime

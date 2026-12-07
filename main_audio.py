@@ -7,17 +7,15 @@ import json
 import yaml
 import numpy as np
 from torch.utils.data import DataLoader
-import wandb
 
 from apex.train import Trainer
 from apex.utils import set_seed
 from apex.math_utils import parametrize_invertible, parametrize_orthogonal
 from apex.audio_data import (
-    ASVSpoof2019LA,
+    BirdsManualDataset,
     BirdsOriginalDataset,
-    VADDetectionDataset,
     WaveFakeDataset,
-    WaveFakeDatasetNew
+    WaveFakeDatasetNew,
 )
 from apex.models import load_model, model_list
 from apex.prototype_utils import (
@@ -27,7 +25,7 @@ from apex.prototype_utils import (
     get_prototypes_purity,
     visualize_results,
     visualize_combined_results,
-    visualize_deviation
+    visualize_deviation,
 )
 from apex.schedulers import schedulers
 
@@ -35,6 +33,7 @@ matrix_type = {
     "orthogonal": parametrize_orthogonal,
     "invertible": parametrize_invertible,
 }
+
 
 def get_dataloader(
     root_dir: str,
@@ -46,15 +45,11 @@ def get_dataloader(
     batch_size: int,
     num_workers: int,
     pin_memory: bool,
-    reduced_number: int | None = None
-    ):
+    reduced_number: int | None = None,
+):
+    if reduced_number and dataset in {"birds_dataset", "wavefake_new"}:
+        raise ValueError(f"reduced_number is unsupported for {dataset}")
     match dataset:
-        case "asv19":
-            dataset = ASVSpoof2019LA(
-                path=root_dir,
-                subset=subset,
-                audio_config=audio_config,
-            )
         case "wavefake":
             dataset = WaveFakeDataset(
                 path=root_dir,
@@ -65,14 +60,7 @@ def get_dataloader(
             dataset = WaveFakeDatasetNew(
                 path=root_dir,
                 subset=subset,
-                name=dataset_config.get("name", "waveglow")
-            )
-        case "vad":
-            dataset = VADDetectionDataset(
-                root_dir=root_dir,
-                scenarios=scenarios,
-                subset=subset,
-                audio_config=audio_config,
+                name=dataset_config.get("name", "waveglow"),
             )
         case "birds_manual":
             dataset = BirdsManualDataset(
@@ -91,16 +79,17 @@ def get_dataloader(
             raise ValueError(f"Dataset {dataset} not supported")
 
     dataloader = DataLoader(
-        dataset, batch_size=batch_size, shuffle=False, num_workers=num_workers, pin_memory=pin_memory
+        dataset,
+        batch_size=batch_size,
+        shuffle=False,
+        num_workers=num_workers,
+        pin_memory=pin_memory,
     )
     if reduced_number:
-        if dataset == "birds_dataset":
-            raise NotImplementedError("Reducing dataset is not supported for BirdsOriginalDataset")
         dataloader.dataset.samples = dataloader.dataset.samples.sample(reduced_number)
         print(f"Reduced dataset to {reduced_number} random samples")
 
     return dataloader
-
 
 
 def load_config(config_path: str) -> dict[str, Any]:
@@ -108,10 +97,10 @@ def load_config(config_path: str) -> dict[str, Any]:
 
     Args:
         config_path: Path to the configuration YAML file
-        
+
     Returns:
         Dictionary containing configuration parameters
-        
+
     Raises:
         FileNotFoundError: If config file doesn't exist
         yaml.YAMLError: If config file is malformed
@@ -120,7 +109,7 @@ def load_config(config_path: str) -> dict[str, Any]:
     if not config_path.exists():
         raise FileNotFoundError(f"Configuration file not found: {config_path}")
 
-    with open(config_path, 'r', encoding='utf-8') as f:
+    with open(config_path, "r", encoding="utf-8") as f:
         config = yaml.safe_load(f)
 
     return config
@@ -137,10 +126,12 @@ def train_purity(args):
 
     os.makedirs(args.output_path, exist_ok=True)
 
-    base_model, model, transform, num_channels = load_model(args.model_name,
-                                                            device=device,
-                                                            custom_weights_path=args.weights_path,
-                                                            num_classes=config['datasets'].get('num_classes'))
+    base_model, model, transform, num_channels = load_model(
+        args.model_name,
+        device=device,
+        custom_weights_path=args.weights_path,
+        num_classes=config["datasets"].get("num_classes"),
+    )
     model = model.to(device).eval()
     base_model = base_model.to(device).eval()
     print(f"Model {args.model_name} initialized without classification head.")
@@ -162,21 +153,38 @@ def train_purity(args):
     print("Prototypes created.")
 
     channels = torch.randint(low=0, high=num_channels, size=(10,)).tolist()
-    result_before = get_visualized_prototypes(model, positive_prototypes, dataloader, channels, device, img_fn=args.img_fn, purity_config=purity_config)
+    result_before = get_visualized_prototypes(
+        model,
+        positive_prototypes,
+        dataloader,
+        channels,
+        device,
+        img_fn=args.img_fn,
+        purity_config=purity_config,
+    )
     visualize_results(
         result=result_before,
         num_cols=args.N,
         output_path=args.output_path,
         name="Base_prototypes",
-        purity_config=purity_config
+        purity_config=purity_config,
     )
     visualize_deviation(result_before, args.N, args.output_path, "Base_histograms")
 
-    purity = get_prototypes_purity(model, positive_prototypes, dataloader, range(num_channels), purity_fn=purity_fn, purity_config=purity_config)
-    with open(os.path.join(args.output_path, "purity_base.json"), "w") as outfile: 
+    purity = get_prototypes_purity(
+        model,
+        positive_prototypes,
+        dataloader,
+        range(num_channels),
+        purity_fn=purity_fn,
+        purity_config=purity_config,
+    )
+    with open(os.path.join(args.output_path, "purity_base.json"), "w") as outfile:
         json.dump(purity["avg_purity"], outfile, indent=4)
 
-    q_scheduler = schedulers[args.scheduler_type](args.N_start, args.N_end, args.n_steps)
+    q_scheduler = schedulers[args.scheduler_type](
+        args.N_start, args.N_end, args.n_steps
+    )
     q_list = q_scheduler.get_values_list(args.n_steps)
     trainer = Trainer(
         model=model,
@@ -189,50 +197,90 @@ def train_purity(args):
         batch_size=args.batch_size,
         lr=args.lr,
         purity_fn=purity_fn,
-        purity_config=purity_config
+        purity_config=purity_config,
     )
     U = trainer.get_train_fn()(q_list)
     trainer.save_matrix(args.output_path, f"{args.matrix_type}.pt")
 
-    positive_prototypes = generate_prototypes(model, dataloader, num_channels, args.N, U, output_path=args.output_path)
+    positive_prototypes = generate_prototypes(
+        model, dataloader, num_channels, args.N, U, output_path=args.output_path
+    )
     plot_path = os.path.join(args.output_path, f"{args.matrix_type}_train")
     trainer.plot_purity_over_epochs(plot_path)
-    result_after = get_visualized_prototypes(model, positive_prototypes, dataloader, channels, device, U=U, img_fn=args.img_fn, purity_config=purity_config)
+    result_after = get_visualized_prototypes(
+        model,
+        positive_prototypes,
+        dataloader,
+        channels,
+        device,
+        U=U,
+        img_fn=args.img_fn,
+        purity_config=purity_config,
+    )
     visualize_combined_results(
-        result_before=result_before, 
-        result_after=result_after, 
-        num_cols=args.N, 
+        result_before=result_before,
+        result_after=result_after,
+        num_cols=args.N,
         output_path=args.output_path,
         name="Trained_prototypes",
-        purity_config=purity_config
+        purity_config=purity_config,
     )
     visualize_deviation(result_after, args.N, args.output_path, "Trained_histograms")
-    purity = get_prototypes_purity(model, positive_prototypes, dataloader, range(num_channels), purity_fn=purity_fn, U=U, purity_config=purity_config)
-    with open(os.path.join(args.output_path, f"purity_after_{args.matrix_type}_train.json"), "w") as outfile: 
+    purity = get_prototypes_purity(
+        model,
+        positive_prototypes,
+        dataloader,
+        range(num_channels),
+        purity_fn=purity_fn,
+        U=U,
+        purity_config=purity_config,
+    )
+    with open(
+        os.path.join(args.output_path, f"purity_after_{args.matrix_type}_train.json"),
+        "w",
+    ) as outfile:
         json.dump(purity["avg_purity"], outfile, indent=4)
 
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description="Train a model with prototypes.")
     parser.add_argument(
-        "--config_path", type=str, required=True, help="Path to the configuration YAML file."
+        "--config_path",
+        type=str,
+        required=True,
+        help="Path to the configuration YAML file.",
     )
     parser.add_argument(
-        "--weights_path", type=str, required=False, default=None, help="Path to the configuration YAML file."
+        "--weights_path",
+        type=str,
+        required=False,
+        default=None,
+        help="Path to the configuration YAML file.",
     )
     parser.add_argument(
-        "--output_path", type=str, required=True, help="Path to save outputs (plots, models, etc.)."
+        "--output_path",
+        type=str,
+        required=True,
+        help="Path to save outputs (plots, models, etc.).",
     )
     parser.add_argument(
-        "--model_name", type=str, default="spectrogram_resnet",
+        "--model_name",
+        type=str,
+        default="spectrogram_resnet",
         choices=list(model_list.keys()),
-        help="Model architecture to use for training."
+        help="Model architecture to use for training.",
     )
     parser.add_argument(
-        "--num_epochs", type=int, default=2, help="Number of training epochs at each step."
+        "--num_epochs",
+        type=int,
+        default=2,
+        help="Number of training epochs at each step.",
     )
     parser.add_argument(
-        "--batch_size", type=int, default=None, help="Batch size for training. If None, uses config."
+        "--batch_size",
+        type=int,
+        default=None,
+        help="Batch size for training. If None, uses config.",
     )
     parser.add_argument(
         "--N", type=int, default=5, help="Number of prototypes per channel."
@@ -244,29 +292,39 @@ if __name__ == "__main__":
         "--seed", type=int, default=42, help="Random seed for reproducibility."
     )
     parser.add_argument(
-        "--matrix_type", type=str, default="orthogonal",
+        "--matrix_type",
+        type=str,
+        default="orthogonal",
         choices=["orthogonal", "invertible"],
-        help="Type of matrix to use to disentangle"
+        help="Type of matrix to use to disentangle",
     )
     parser.add_argument(
-        "--N_start", type=int, default=100,
-        help="Number of start prototype images to use during training"
+        "--N_start",
+        type=int,
+        default=100,
+        help="Number of start prototype images to use during training",
     )
     parser.add_argument(
-        "--N_end", type=int, default=5,
-        help="Number of final prototype images to use during training"
+        "--N_end",
+        type=int,
+        default=5,
+        help="Number of final prototype images to use during training",
     )
     parser.add_argument(
-        "--n_steps", type=int, default=10,
-        help="Number of steps for q scheduler"
+        "--n_steps", type=int, default=10, help="Number of steps for q scheduler"
     )
     parser.add_argument(
-        "--scheduler_type", type=str, default="lin",
+        "--scheduler_type",
+        type=str,
+        default="lin",
         choices=["lin", "exp", "log"],
-        help="Type of scheduler for q"
+        help="Type of scheduler for q",
     )
     parser.add_argument(
-        "--img_fn", type=str, default="none", help="Type of image transform to apply for visualizing."
+        "--img_fn",
+        type=str,
+        default="none",
+        help="Type of image transform to apply for visualizing.",
     )
     args = parser.parse_args()
     set_seed(args.seed)

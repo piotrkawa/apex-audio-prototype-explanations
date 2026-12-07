@@ -4,7 +4,6 @@ APEX is a post-hoc interpretability framework designed for pre-trained audio cla
 
 Crucially, APEX requires **no fine-tuning of the original backbone** and strictly **preserves the original output predictions (output invariance)**.
 
-*Note: The base models used in our experiments were trained using [AudioProtoPNet](https://github.com/DBD-research-group/AudioProtoPNet).*
 
 ![APEX Overview](imgs/teaser.png)
 
@@ -117,8 +116,14 @@ python visualize_lime.py \
     --output_path outputs/lime \
     --model_name convnext-base-224-22k \
     --model_path /path/to/your/pretrained_convnext.pth \
-    --num_samples 10
+    --repeat 10
 ```
+
+---
+
+## Acknowledgments
+
+Our implementation builds on [EPIC](https://github.com/piotr310100/EPIC/tree/main) and [AudioProtoPNet](https://github.com/DBD-research-group/AudioProtoPNet). We trained the base models using AudioProtoPNet and use the feature extractor from its [AudioProtoPNet-5-BirdSet-XCL checkpoint on Hugging Face](https://huggingface.co/DBD-research-group/AudioProtoPNet-5-BirdSet-XCL).
 
 ---
 

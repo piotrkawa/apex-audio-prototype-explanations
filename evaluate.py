@@ -8,7 +8,6 @@ import librosa
 import numpy as np
 import torch
 import yaml
-import wandb
 import torchmetrics
 import matplotlib.pyplot as plt
 from torchmetrics import AUROC
@@ -96,23 +95,32 @@ class cmAP(MultilabelAveragePrecision):
         """
         macro_cmap = super().__call__(logits, labels)
         return macro_cmap
-    
-    
+
+
 class EqualErrorRate(torchmetrics.Metric):
     def __init__(self):
         super().__init__()
-        self.add_state("accumulated_predictions", default=torch.tensor([], dtype=torch.float32), dist_reduce_fx="cat")
-        self.add_state("accumulated_labels", default=torch.tensor([], dtype=torch.float32), dist_reduce_fx="cat")
+        self.add_state(
+            "accumulated_predictions",
+            default=torch.tensor([], dtype=torch.float32),
+            dist_reduce_fx="cat",
+        )
+        self.add_state(
+            "accumulated_labels",
+            default=torch.tensor([], dtype=torch.float32),
+            dist_reduce_fx="cat",
+        )
 
     def update(self, logits: torch.Tensor, labels: torch.Tensor):
         preds = torch.nn.functional.softmax(logits, dim=1)[:, 1].cpu()
         self.accumulated_predictions = torch.cat((self.accumulated_predictions, preds))
-        self.accumulated_labels = torch.cat((self.accumulated_labels, labels[:, 1].cpu().to(torch.float32)))
+        self.accumulated_labels = torch.cat(
+            (self.accumulated_labels, labels[:, 1].cpu().to(torch.float32))
+        )
 
     def compute(self) -> torch.Tensor:
         fpr, tpr, thresholds = roc_curve(
-            self.accumulated_labels.numpy(), 
-            self.accumulated_predictions.numpy()
+            self.accumulated_labels.numpy(), self.accumulated_predictions.numpy()
         )
         eer = brentq(lambda x: 1.0 - x - interp1d(fpr, tpr)(x), 0.0, 1.0)
         return torch.tensor(eer) * 100
@@ -263,7 +271,9 @@ def setup_model_and_components(
     model = model.to(device).eval()
 
     u_path = os.path.join(args.output_path, "invertible.pt")
-    u_matrix = parametrize_invertible(torch.load(u_path, weights_only=False).to(device))
+    u_matrix = parametrize_invertible(
+        torch.load(u_path, map_location=device, weights_only=True)
+    )
     classification_head = get_modified_head(base_model, args.model_name, u_matrix)
 
     return base_model, model, u_matrix, classification_head, num_channels
@@ -277,8 +287,8 @@ def get_filtered_audio(
     random: bool = False,
 ) -> np.ndarray:
     """Loads audio and applies filtering based on provided coordinates and purity type."""
-    
-    with open(audio_path, 'rb') as f:
+
+    with open(audio_path, "rb") as f:
         audio, sample_rate = librosa.load(f, sr=SAMPLE_RATE)
     original_x, original_y = original_size
 
@@ -295,7 +305,10 @@ def get_filtered_audio(
 
     elif purity_type == "time":
         x0, _, x1, _ = coordinates[0]
-        x0, x1 = x0 / (original_x - 1) * AUDIO_DURATION, x1 / (original_x - 1) * AUDIO_DURATION
+        x0, x1 = (
+            x0 / (original_x - 1) * AUDIO_DURATION,
+            x1 / (original_x - 1) * AUDIO_DURATION,
+        )
         if random:
             x_size = x1 - x0
             x0 = np.random.uniform(0, AUDIO_DURATION - x_size)
@@ -306,7 +319,10 @@ def get_filtered_audio(
 
     elif purity_type == "square":
         x0, y0, x1, y1 = coordinates[0]
-        x0, x1 = x0 / (original_x - 1) * AUDIO_DURATION, x1 / (original_x - 1) * AUDIO_DURATION
+        x0, x1 = (
+            x0 / (original_x - 1) * AUDIO_DURATION,
+            x1 / (original_x - 1) * AUDIO_DURATION,
+        )
         y0, y1 = original_y - y1 - 1, original_y - y0 - 2
         if random:
             x_size, y_size = x1 - x0, y1 - y0
@@ -320,7 +336,10 @@ def get_filtered_audio(
 
     elif purity_type == "time_and_frequency":
         x0, _, x1, _ = coordinates[0]
-        x0, x1 = x0 / (original_x - 1) * AUDIO_DURATION, x1 / (original_x - 1) * AUDIO_DURATION
+        x0, x1 = (
+            x0 / (original_x - 1) * AUDIO_DURATION,
+            x1 / (original_x - 1) * AUDIO_DURATION,
+        )
         _, y0, _, y1 = coordinates[1]
         y0, y1 = original_y - y1 - 1, original_y - y0 - 2
         if random:
@@ -330,7 +349,11 @@ def get_filtered_audio(
             y0 = np.random.randint(0, original_y - y_size)
             y1 = y0 + y_size
         return advanced_soft_filter(
-            audio, sample_rate, freq_range=(y0, y1), time_range=(x0, x1), mode="time_and_frequency"
+            audio,
+            sample_rate,
+            freq_range=(y0, y1),
+            time_range=(x0, x1),
+            mode="time_and_frequency",
         )
 
     return audio
@@ -345,7 +368,7 @@ def run_evaluation(
     config: Dict[str, Any],
     device: torch.device,
     random: bool = False,
-    no_masking: bool = False
+    no_masking: bool = False,
 ) -> Tuple[float, float, float]:
     """Orchestrates the evaluation loop and computes metrics."""
     top1_metric = Top1Accuracy()
@@ -364,73 +387,78 @@ def run_evaluation(
             spectrogram = spectrogram.to(device)
             original_logits = base_model(spectrogram).logits
             logits = original_logits[:, indices]
-            
+
             if not no_masking:
                 predicted_class = id_mapping[logits.argmax(dim=-1).item()]
-                #print(labels)
-                #correct_classes = [id_mapping[idx] for idx, i in enumerate(labels[0]) if i == 1]
-                #correct_logits = original_logits[:, correct_classes]
-                #predicted_class = id_mapping[correct_classes[correct_logits.argmax(dim=-1).item()]]
-                #predicted_class = id_mapping[original_logits.argmax(dim=-1).item()]
-                #predicted_class = id_mapping[correct_classes]
-                #print(f"Predicted: {predicted_class}, Correct: {correct_classes}")
+                # print(labels)
+                # correct_classes = [id_mapping[idx] for idx, i in enumerate(labels[0]) if i == 1]
+                # correct_logits = original_logits[:, correct_classes]
+                # predicted_class = id_mapping[correct_classes[correct_logits.argmax(dim=-1).item()]]
+                # predicted_class = id_mapping[original_logits.argmax(dim=-1).item()]
+                # predicted_class = id_mapping[correct_classes]
+                # print(f"Predicted: {predicted_class}, Correct: {correct_classes}")
                 channels, _, predicted_class = topk_active_channels(
-                    model, classification_head, spectrogram, k=1, U=u_matrix, predicted_class=predicted_class
+                    model,
+                    classification_head,
+                    spectrogram,
+                    k=1,
+                    U=u_matrix,
+                    predicted_class=predicted_class,
                 )
 
                 image_prototypes = get_image_prototypes(
-                    model=model, image=spectrogram, channels=channels, device=device,
-                    purity_config=purity_config, U=u_matrix, modified_head=classification_head, rescale=False
+                    model=model,
+                    image=spectrogram,
+                    channels=channels,
+                    device=device,
+                    purity_config=purity_config,
+                    U=u_matrix,
+                    modified_head=classification_head,
+                    rescale=False,
                 )
-                
+
                 single_audio_path = audio_path[0]
 
                 filtered_audio = get_filtered_audio(
-                    single_audio_path, purity_type, image_prototypes[channels[0]][1],
-                    (spectrogram.shape[-1], spectrogram.shape[-2]), random
+                    single_audio_path,
+                    purity_type,
+                    image_prototypes[channels[0]][1],
+                    (spectrogram.shape[-1], spectrogram.shape[-2]),
+                    random,
                 )
 
                 new_spectrogram = dataloader.dataset.feature_extractor(
                     filtered_audio, padding="max_length", return_tensors="pt"
                 ).to(device)
-            
+
                 logits = base_model(new_spectrogram).logits[:, indices]
                 plt.close("all")
-            
+
             labels_tensor = torch.tensor(labels, device=device, dtype=torch.int32)
             top1_metric.update(logits.cpu(), labels_tensor.cpu())
             cmap_metric.update(logits.cpu(), labels_tensor.cpu())
             auroc_metric.update(logits.cpu(), labels_tensor.cpu())
             eer_metric.update(logits.cpu(), labels_tensor.cpu())
 
-    return top1_metric.compute(), cmap_metric.compute(), auroc_metric.compute(), eer_metric.compute()
+    return (
+        top1_metric.compute(),
+        cmap_metric.compute(),
+        auroc_metric.compute(),
+        eer_metric.compute(),
+    )
 
 
 def evaluate(args: argparse.Namespace) -> None:
     """Main evaluation orchestrator."""
     config = load_config(args.config_path)
-    wandb_config = load_config(args.wandb_config_path)
-    
+
     device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
     print(f"Using device: {device}")
     os.makedirs(args.output_path, exist_ok=True)
 
-    if args.random:
-        name = f"eval_{args.dataset_name}_{config['purity']['purity_type']}_random"
-    else: 
-        name = f"eval_{args.dataset_name}_{config['purity']['purity_type']}"
-    # Initialize wandb
-    #wandb.init(
-    #    project=wandb_config["wandb"]["project"],
-    #    entity=wandb_config["wandb"]["entity"],
-    #    name=wandb_config["wandb"]["name"] or name,
-    #    job_type=wandb_config["wandb"]["job_type"],
-    #    group=wandb_config["wandb"]["group"],
-    #    tags=wandb_config["wandb"]["tags"],
-    #    config={**vars(args), **config},
-    #)
-
-    base_model, model, u_matrix, classification_head, num_channels = setup_model_and_components(args, config, device)
+    base_model, model, u_matrix, classification_head, num_channels = (
+        setup_model_and_components(args, config, device)
+    )
     metrics = {
         "top1": [],
         "cmAP": [],
@@ -438,7 +466,15 @@ def evaluate(args: argparse.Namespace) -> None:
         "EER": [],
     }
     # Prepare dataloaders
-    for dataset_name in ["melgan", "melgan_large", "multi_band_melgan", "full_band_melgan", "hifiGAN", "parallel_wavegan", "waveglow"]:
+    for dataset_name in [
+        "melgan",
+        "melgan_large",
+        "multi_band_melgan",
+        "full_band_melgan",
+        "hifiGAN",
+        "parallel_wavegan",
+        "waveglow",
+    ]:
         config["datasets"]["dataset_name"] = dataset_name
         config["datasets"]["name"] = dataset_name
         dl_params = {
@@ -452,13 +488,19 @@ def evaluate(args: argparse.Namespace) -> None:
             "pin_memory": True,
             "reduced_number": config["datasets"].get("reduced_number"),
         }
-        
-        #config["datasets"]["dataset_name"] = args.dataset_name
-        
+
         test_loader = get_dataloader(subset="test", **dl_params)
 
         top1, cmap, auroc, eer = run_evaluation(
-            base_model, model, u_matrix, classification_head, test_loader, config, device, args.random, args.no_masking
+            base_model,
+            model,
+            u_matrix,
+            classification_head,
+            test_loader,
+            config,
+            device,
+            args.random,
+            args.no_masking,
         )
         print(dataset_name)
         metrics["top1"].append(top1)
@@ -471,36 +513,37 @@ def evaluate(args: argparse.Namespace) -> None:
         print(f"EER: {eer:.4f}")
         gc.collect()
 
-    # Log metrics to wandb
-    #wandb.log({
-    #    "test/top1_accuracy": np.mean(metrics["top1"]),
-    #    "test/cmAP": np.mean(metrics["cmAP"]),
-    #    "test/AUROC": np.mean(metrics["AUROC"]),
-    #    "test/EER": np.mean(metrics["EER"]),
-    #})
     print(f"Top-1 Accuracy: {np.mean(metrics['top1']):.4f}")
     print(f"cmAP: {np.mean(metrics['cmAP']):.4f}")
     print(f"AUROC: {np.mean(metrics['AUROC']):.4f}")
     print(f"EER: {np.mean(metrics['EER']):.4f}")
-    #wandb.finish()
 
 
 def main() -> None:
     """Main entry point for the evaluation script."""
     parser = argparse.ArgumentParser(description="Evaluate a model with prototypes.")
-    parser.add_argument("--output_path", type=str, required=True, help="Path to save outputs.")
-    parser.add_argument("--config_path", type=str, required=True, help="Path to the config YAML.")
-    parser.add_argument("--wandb_config_path", type=str, default="configs/wandb_config.yaml", help="Path to wandb config YAML.")
-    parser.add_argument("--model_name", type=str, default="spectrogram_resnet", choices=list(model_list.keys()))
+    parser.add_argument(
+        "--output_path", type=str, required=True, help="Path to save outputs."
+    )
+    parser.add_argument(
+        "--config_path", type=str, required=True, help="Path to the config YAML."
+    )
+    parser.add_argument(
+        "--model_name",
+        type=str,
+        default="spectrogram_resnet",
+        choices=list(model_list.keys()),
+    )
     parser.add_argument("--model_path", type=str, help="Path to model weights.")
     parser.add_argument("--seed", type=int, default=42, help="Random seed.")
-    parser.add_argument("--dataset_name", type=str, default="SNE", help="Birdset subset name.")
+    parser.add_argument(
+        "--dataset_name", type=str, default="SNE", help="Birdset subset name."
+    )
     parser.add_argument("--random", action="store_true", help="Use random masking.")
     parser.add_argument("--no_masking", action="store_true", help="Turn off masking.")
-    
 
     args = parser.parse_args()
-    #set_seed(args.seed)
+    # set_seed(args.seed)
     evaluate(args)
 
 

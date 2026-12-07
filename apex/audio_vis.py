@@ -11,7 +11,8 @@ from transformers import AutoFeatureExtractor
 from matplotlib.colors import LinearSegmentedColormap
 from torch import Tensor, nn
 
-def get_y_transform(spectrogram,sr: int = 32_000, hop_length: int = 256):
+
+def get_y_transform(spectrogram, sr: int = 32_000, hop_length: int = 256):
     if spectrogram.ndim == 4:
         spectrogram = spectrogram[0, 0, :, :]
     elif spectrogram.ndim == 3:
@@ -23,32 +24,36 @@ def get_y_transform(spectrogram,sr: int = 32_000, hop_length: int = 256):
         spectrogram,
         sr=sr,
         hop_length=hop_length,
-        x_axis='time',
-        y_axis='mel',
+        x_axis="time",
+        y_axis="mel",
     )
-    plt.axis('off')
+    plt.axis("off")
     plt.tight_layout()
     ax = plt.gca()
     freqs = librosa.mel_frequencies(n_mels=256, fmin=0, fmax=16000)
+
     def bin_to_visual_ratio(bin_index):
         """
         Returns the vertical position as a ratio (0.0 to 1.0)
         where 0 is the bottom of the y-axis and 1 is the top.
         """
-        bin_index = 255 - bin_index # Invert bin index to match visual orientation
-        #print(bin_index)
-        #print(freqs)
+        bin_index = 255 - bin_index  # Invert bin index to match visual orientation
+        # print(bin_index)
+        # print(freqs)
         hz_val = freqs[bin_index]
         pixels = ax.transData.transform((0, hz_val))
         axis_ratio = ax.transAxes.inverted().transform(pixels)[1]
         return 1 - axis_ratio
+
     return bin_to_visual_ratio
 
 
-def render_spectrogram_to_image(spectrogram: torch.Tensor | np.ndarray,
-                                sr: int = 32_000,
-                                hop_length: int = 256,
-                                heatmap: np.ndarray = None) -> Image.Image:
+def render_spectrogram_to_image(
+    spectrogram: torch.Tensor | np.ndarray,
+    sr: int = 32_000,
+    hop_length: int = 256,
+    heatmap: np.ndarray = None,
+) -> Image.Image:
     if spectrogram.ndim == 4:
         spectrogram = spectrogram[0, 0, :, :]
     elif spectrogram.ndim == 3:
@@ -68,7 +73,7 @@ def render_spectrogram_to_image(spectrogram: torch.Tensor | np.ndarray,
         heatmap /= np.amax(heatmap)
         colormap_heatmap = plt.get_cmap("Reds")
         heatmap = colormap_heatmap(heatmap)
-        
+
         spectrogram = 0.6 * spectrogram + 0.4 * heatmap
 
     buf = io.BytesIO()
@@ -77,15 +82,16 @@ def render_spectrogram_to_image(spectrogram: torch.Tensor | np.ndarray,
         spectrogram,
         sr=sr,
         hop_length=hop_length,
-        x_axis='time',
-        y_axis='mel',
+        x_axis="time",
+        y_axis="mel",
     )
-    plt.axis('off')
+    plt.axis("off")
     plt.tight_layout()
-    plt.savefig(buf, format='png', bbox_inches='tight', pad_inches=0)
+    plt.savefig(buf, format="png", bbox_inches="tight", pad_inches=0)
     plt.close()
     buf.seek(0)
     return Image.open(buf)
+
 
 def render_heatmap_to_image(heatmap: np.ndarray) -> Image.Image:
     heatmap = heatmap - np.amin(heatmap)
@@ -98,9 +104,9 @@ def render_heatmap_to_image(heatmap: np.ndarray) -> Image.Image:
     librosa.display.specshow(
         heatmap_colored,
     )
-    plt.axis('off')
+    plt.axis("off")
     plt.tight_layout()
-    plt.savefig(buf, format='png', bbox_inches='tight', pad_inches=0)
+    plt.savefig(buf, format="png", bbox_inches="tight", pad_inches=0)
     plt.close()
     buf.seek(0)
     return Image.open(buf)
@@ -128,7 +134,7 @@ def stack_images_vertically(img1, img2, output_path=None):
     new_width = max(width1, width2)
     new_height = height1 + height2
 
-    new_image = Image.new('RGB', (new_width, new_height), color=(255, 255, 255))
+    new_image = Image.new("RGB", (new_width, new_height), color=(255, 255, 255))
     new_image.paste(img1, (0, 0))
     new_image.paste(img2, (0, height1))
     if output_path is not None:
@@ -136,7 +142,9 @@ def stack_images_vertically(img1, img2, output_path=None):
     return new_image
 
 
-def visualize_diff_spectrogram(dataset_path: str, name: str, filename: str, rescaled_coordinates = None):
+def visualize_diff_spectrogram(
+    dataset_path: str, name: str, filename: str, rescaled_coordinates=None
+):
     ljspeech_dir = os.path.join(dataset_path, "LJSpeech-1.1", "wavs")
     wavefake_dir = os.path.join(dataset_path, "wavefake", f"ljspeech_{name}")
     filename = filename.replace("_generated", "")
@@ -148,20 +156,30 @@ def visualize_diff_spectrogram(dataset_path: str, name: str, filename: str, resc
         fake_path = os.path.join(wavefake_dir, f"{filename}_generated.wav")
     else:
         fake_path = os.path.join(wavefake_dir, f"{filename}.wav")
-        
+
     audio_real, sr_real = librosa.load(real_path, sr=32_000)
     audio_fake, sr_fake = librosa.load(fake_path, sr=32_000)
 
-    feature_extractor = AutoFeatureExtractor.from_pretrained(f"DBD-research-group/AudioProtoPNet-5-BirdSet-XCL", trust_remote_code=True)
-    
-    spectrogram_real = feature_extractor(audio_real, padding="max_length", return_tensors="pt")
-    spectrogram_real = (spectrogram_real - spectrogram_real.min()) / (spectrogram_real.max() - spectrogram_real.min())
-    spectrogram_fake = feature_extractor(audio_fake, padding="max_length", return_tensors="pt")
-    spectrogram_fake = (spectrogram_fake - spectrogram_fake.min()) / (spectrogram_fake.max() - spectrogram_fake.min())
-    
-    diff = spectrogram_fake[0,0] - spectrogram_real[0,0]
+    feature_extractor = AutoFeatureExtractor.from_pretrained(
+        f"DBD-research-group/AudioProtoPNet-5-BirdSet-XCL", trust_remote_code=True
+    )
+
+    spectrogram_real = feature_extractor(
+        audio_real, padding="max_length", return_tensors="pt"
+    )
+    spectrogram_real = (spectrogram_real - spectrogram_real.min()) / (
+        spectrogram_real.max() - spectrogram_real.min()
+    )
+    spectrogram_fake = feature_extractor(
+        audio_fake, padding="max_length", return_tensors="pt"
+    )
+    spectrogram_fake = (spectrogram_fake - spectrogram_fake.min()) / (
+        spectrogram_fake.max() - spectrogram_fake.min()
+    )
+
+    diff = spectrogram_fake[0, 0] - spectrogram_real[0, 0]
     diff = torch.abs(diff)
-    
+
     diff_image = render_spectrogram_to_image(diff)
     if rescaled_coordinates is not None:
         diff_image = draw_on_spectrogram(diff_image, rescaled_coordinates)
@@ -173,7 +191,7 @@ def get_heatmap(
     modified_head: nn.Module,
     images: Tensor,
     batch_size: int = 1,
-    device: torch.device | str = "cuda",
+    device: torch.device | str | None = None,
     threshold: float = 0.1,
 ) -> np.ndarray:
     """
@@ -190,6 +208,9 @@ def get_heatmap(
     Returns:
         np.ndarray: Rescaled heatmap array interpolated to the input image size.
     """
+
+    if device is None:
+        device = next(model.parameters()).device
 
     def process_batch(batch):
         """
@@ -210,7 +231,6 @@ def get_heatmap(
         outs = modified_head._preprocess_input(I)
         y = torch.argmax(lts, dim=1)
         return lts, outs, y
-
 
     with torch.inference_mode():
         weight = modified_head.A.to(device)
@@ -238,7 +258,7 @@ def get_heatmap(
         ).values.view(
             -1, 1, 1, 1
         )  # changing value to [-1, 1]
-        heatmap = torch.nn.functional.relu(heatmap) # only positive values
+        heatmap = torch.nn.functional.relu(heatmap)  # only positive values
         heatmap_rescaled = (
             torch.nn.functional.interpolate(
                 heatmap,
@@ -249,5 +269,5 @@ def get_heatmap(
             .cpu()
             .numpy()
         )
-        
+
     return heatmap_rescaled

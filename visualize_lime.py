@@ -15,11 +15,17 @@ from PIL import Image
 
 from main_audio import get_dataloader, load_config
 from apex.models import load_model
-from apex.audio_vis import render_spectrogram_to_image, render_heatmap_to_image, stack_images_vertically
+from apex.audio_vis import (
+    render_spectrogram_to_image,
+    render_heatmap_to_image,
+    stack_images_vertically,
+)
+
 SUPPORTED_MODELS = [
     "spectrogram_resnet",
     "convnext-base-224-22k",
 ]
+
 
 class LimeModelWrapper(nn.Module):
     def __init__(self, model: nn.Module, model_name: str, device: torch.device):
@@ -33,7 +39,7 @@ class LimeModelWrapper(nn.Module):
             # SpectrogramResNet expects (B, H, W), so squeeze the channel dim
             # Input: (B, 1, H, W) -> (B, H, W)
             x = x.squeeze(1)
-        
+
         output = self.model(x)
         # Handle HuggingFace output objects
         if hasattr(output, "logits"):
@@ -86,9 +92,12 @@ def visualize_lime(
     mask = mask.astype(np.float32)
     img1 = render_heatmap_to_image(mask)
     img2 = render_spectrogram_to_image(spectrogram=spectrogram, heatmap=mask)
-    lime_dir = os.path.join(output_path, "LIME")  
-    os.makedirs(lime_dir, exist_ok=True) 
-    stack_images_vertically(img1, img2, output_path=os.path.join(lime_dir, f"{filename}.png"))
+    lime_dir = os.path.join(output_path, "LIME")
+    os.makedirs(lime_dir, exist_ok=True)
+    stack_images_vertically(
+        img1, img2, output_path=os.path.join(lime_dir, f"{filename}.png")
+    )
+
 
 def run_lime(args: argparse.Namespace) -> None:
     config = load_config(args.config_path)
@@ -120,7 +129,7 @@ def run_lime(args: argparse.Namespace) -> None:
         scenarios=config["datasets"].get("scenarios"),
         batch_size=1,
         num_workers=4,
-        pin_memory=True
+        pin_memory=True,
     )
 
     explainer = lime_image.LimeImageExplainer()
@@ -153,7 +162,7 @@ def run_lime(args: argparse.Namespace) -> None:
             output_path=args.output_path,
             filename=str(idx),
         )
-        
+
     print(f"LIME visualizations saved to {args.output_path}/LIME/")
 
 

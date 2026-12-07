@@ -56,6 +56,7 @@ class PowerToDB(nn.Module):
 
         return log_spec
 
+
 def convert_to_spectrogram(
     audio: Tensor | np.ndarray,
     n_fft: int = 1024,
@@ -69,9 +70,7 @@ def convert_to_spectrogram(
             if isinstance(audio, np.ndarray):
                 audio = torch.from_numpy(audio)
             power_spectrogram = torchaudio.transforms.Spectrogram(
-                n_fft=n_fft,
-                hop_length=hop_length,
-                power=power
+                n_fft=n_fft, hop_length=hop_length, power=power
             )(audio)
             db_spectrogram = PowerToDB()(power_spectrogram)
             return db_spectrogram.numpy()
@@ -102,7 +101,7 @@ def convert_to_spectrogram_epic(
         hop_length=hop_length,
         window="hann",
         center=True,
-        pad_mode="reflect"
+        pad_mode="reflect",
     )
     magnitude = np.abs(stft)
 
@@ -111,20 +110,19 @@ def convert_to_spectrogram_epic(
     return spec_db
 
 
-
 class MFCC(nn.Module):
     def __init__(
-        self, 
+        self,
         sampling_rate: int,
         win_length: int,
         hop_length: int,
         n_mfcc: int,
         n_fft: int,
-        device: str = "cuda",
+        device=None,
     ):
         super().__init__()
         self.n_mfcc = n_mfcc
-        self.mfcc_fn =  torchaudio.transforms.MFCC(
+        self.mfcc_fn = torchaudio.transforms.MFCC(
             sample_rate=sampling_rate,
             n_mfcc=n_mfcc,
             melkwargs={

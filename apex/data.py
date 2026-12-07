@@ -4,7 +4,7 @@ from torch.utils.data import DataLoader, Dataset
 
 
 def build_class_mapping(split_folder):
-    class_dirs = sorted(os.listdir(split_folder)) 
+    class_dirs = sorted(os.listdir(split_folder))
     mapping = {}
 
     for idx, class_dir in enumerate(class_dirs):
@@ -26,20 +26,19 @@ def build_class_mapping(split_folder):
 
         breed_folder = os.path.basename(os.path.dirname(real_path))
 
-        if '-' in breed_folder: #stanford gods style 
-            name_part = breed_folder.split('-')[-1]
+        if "-" in breed_folder:  # stanford gods style
+            name_part = breed_folder.split("-")[-1]
         # CUB-200 style
-        elif '.' in breed_folder:
-            name_part = breed_folder.split('.', 1)[-1]
+        elif "." in breed_folder:
+            name_part = breed_folder.split(".", 1)[-1]
         else:
-            name_part = breed_folder  
+            name_part = breed_folder
 
-        clean_name = name_part.replace('_', ' ')
+        clean_name = name_part.replace("_", " ")
 
         mapping[idx] = clean_name
 
     return mapping
-
 
 
 class PrototypesDataset(Dataset):
@@ -53,7 +52,7 @@ class PrototypesDataset(Dataset):
             for c, prototypes in prototypes_dict.items():
                 for i in prototypes:
                     self.prototypes_all.append((i, s, c))
-        
+
         self.transform = transform
 
     def __len__(self):
@@ -68,6 +67,7 @@ class PrototypesDataset(Dataset):
 
         return prototype, s, c
 
+
 class IndexedDataset(torchvision.datasets.ImageFolder):
     def __init__(self, root, transform=None, class_mapping=None):
         super().__init__(root, transform=transform)
@@ -80,21 +80,43 @@ class IndexedDataset(torchvision.datasets.ImageFolder):
             class_name = self.class_mapping[label]  # Use your mapping
         else:
             class_name = self.classes[label]  # fallback (normal ImageFolder behavior)
-        
+
         return image, label, class_name, idx
 
-def get_dataloader_prototypes(positive_prototypes, orig_dataloader, batch_size=5, shuffle=True, num_workers=0):
+
+def get_dataloader_prototypes(
+    positive_prototypes, orig_dataloader, batch_size=5, shuffle=True, num_workers=0
+):
     dataset = PrototypesDataset(positive_prototypes, orig_dataloader)
-    dataloader = DataLoader(dataset, batch_size=batch_size, shuffle=shuffle, num_workers=num_workers, pin_memory=True)
+    dataloader = DataLoader(
+        dataset,
+        batch_size=batch_size,
+        shuffle=shuffle,
+        num_workers=num_workers,
+        pin_memory=True,
+    )
     return dataloader
 
-def get_dataloader(datapath, transform, batch_size, num_workers, pin_memory, split=None, class_mapping=None):
+
+def get_dataloader(
+    datapath,
+    transform,
+    batch_size,
+    num_workers,
+    pin_memory,
+    split=None,
+    class_mapping=None,
+):
     dataset = IndexedDataset(
         root=os.path.join(datapath, split),
         transform=transform,
         class_mapping=class_mapping,
     )
     dataloader = DataLoader(
-        dataset, batch_size=batch_size, shuffle=False, num_workers=num_workers, pin_memory=pin_memory
+        dataset,
+        batch_size=batch_size,
+        shuffle=False,
+        num_workers=num_workers,
+        pin_memory=pin_memory,
     )
     return dataloader
